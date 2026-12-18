@@ -174,7 +174,8 @@ class Game {
     // Wait for any async landing effects (cards, etc.)
     // 'roll' too: after doubles the landing ends there, and leaving it out sat
     // the computer still for the full five seconds before its next roll.
-    await this._waitForPhase(['action', 'rolled', 'debt', 'roll'], 5000);
+    // A card that moves you can chain into a second card, so leave room for both.
+    await this._waitForPhase(['action', 'rolled', 'debt', 'roll'], 8000);
 
     // Handle debt if AI needs to raise funds
     if (this.phase === 'debt' && this._pendingDebt) {
@@ -314,6 +315,9 @@ class Game {
         // Must pay on 3rd turn
         this.ui.showToast(`${player.name} must pay $50 fine to leave jail!`, 'warning');
         this.payMoney(this.currentPlayer, 50, 'Jail fine');
+        // Bankrupt on the fine: the turn has already passed on, and moving
+        // "the current player" now would move the next player without a roll.
+        if (player.bankrupt) return;
         player.inJail = false;
         player.jailTurns = 0;
         await this.movePlayer(this.currentPlayer, result.total);
@@ -561,8 +565,18 @@ class Game {
     const card = drawCard(this.decks, type);
     this.ui.addGameLog(`🃏 ${this.players[playerId].name} drew: "${card.text}"`);
 
-    const executeCard = () => {
-      card.action(this);
+    const executeCard = async () => {
+      const moving = card.action(this);
+      // A card that moves you (Advance to GO, Go Back 3...) is finished by the
+      // landing at the other end, which settles the phase itself. Settling it
+      // here as well, before the token had even moved, turned on End Turn
+      // mid-move; the computer ended its turn then, and the landing was played
+      // out on the next player's turn and took away their roll.
+      if (moving && typeof moving.then === 'function') {
+        await moving;
+        this._pendingLandAction = false;
+        return;
+      }
       // A card that bankrupted whoever drew it has already moved the turn on;
       // settling the phase now would take the next player's roll away.
       if (this.players[playerId].bankrupt) { this._pendingLandAction = false; return; }
@@ -597,6 +611,19 @@ class Game {
     this._pendingLandAction = false;
     this._settlePhase();
     this.ui.updateAll();
+    this._resumeAI();
+  }
+
+  /* The computer's turn loop waits a few seconds for a landing to settle, then
+     gives up and leaves the rest to whatever settles it. An auction it started
+     by declining a property easily runs longer than that (every computer bid
+     takes half a second, and a person bids at their own pace), so when the
+     auction ended nobody was left to end the computer's turn and the game sat
+     there for good. Whatever settles the turn late picks the loop back up. */
+  _resumeAI() {
+    if (this.isCurrentPlayerAI() && !this._aiRunning && !this.players[this.currentPlayer].bankrupt) {
+      setTimeout(() => this.runAITurn(), 800);
+    }
   }
 
   // ── Jail ─────────────────────────────────────────────────
@@ -739,9 +766,7 @@ class Game {
     this.ui.updateAll();
     // A computer player whose turn stopped to wait on somebody else's debt
     // picks it up again; its own debts are finished by its own turn loop.
-    if (this.isCurrentPlayerAI() && !this._aiRunning && !this.players[this.currentPlayer].bankrupt) {
-      setTimeout(() => this.runAITurn(), 800);
-    }
+    this._resumeAI();
   }
 
   // Called from Raise Funds modal after player sells/mortgages

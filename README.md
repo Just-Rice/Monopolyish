@@ -1,7 +1,7 @@
 # Monopolyish
 
-A full game of Monopoly that runs in the browser. One HTML file, no build step,
-no install.
+A full game of Monopoly that runs in the browser. Plain HTML, CSS and
+JavaScript, no build step, no install.
 
 ```sh
 open index.html
@@ -25,9 +25,6 @@ open index.html
 index.html        markup only
 css/style.css     the whole stylesheet
 js/
-  net.js          the online protocol, transport-agnostic
-  online.js       snapshots, the guest mirror, intents, prompt routing
-  lobby.js        room codes, seats, ready checks
   property.js     board layout, colour groups, rent and building rules
   player.js       player creation, tokens, colours, net worth
   cards.js        Chance and Community Chest decks
@@ -36,14 +33,17 @@ js/
   ai.js           the computer opponent
   ui.js           panels, toasts and modals
   game.js         the Game class: turn flow
+  net.js          the online protocol, transport-agnostic
+  online.js       snapshots, the guest mirror, intents, prompt routing
   setup.js        the setup screen
+  lobby.js        room codes, seats, ready checks
 test/             two headless suites, run with ./test/run.sh
 vendor/peerjs.min.js
 ```
 
 The module boundaries are the ones the original author marked in comments
-(`// === property.js ===`), so this is the structure the file was already
-written to have. Scripts load in that order as plain `<script>` tags, so the
+(`// === property.js ===`), so this is the structure the original single file was
+already written to have. Scripts load in the order listed as plain `<script>` tags, so the
 game still opens by double-clicking `index.html` — no server, no build step.
 
 The only thing it fetches from the network is a Google Fonts stylesheet, so it
@@ -59,7 +59,10 @@ runs offline too, just with fallback typefaces.
 then checks the board is 40 spaces with 22 properties, that every property has a
 price and a rising six-step rent table in a known colour group, that both card
 decks are intact, that the shuffle preserves and actually shuffles the deck, and
-that the AI, UI and Game classes all load.
+that the AI, UI and Game classes all load. It also checks that the Chairman of the Board
+card bills each player through the debt system, that a Get Out of Jail Free
+card is not dealt again while someone holds it, and that every card which moves
+a token hands its move back so the turn waits for the landing.
 
 It reads whichever layout `index.html` points at, so the same numbers before and
 after a refactor mean the refactor was clean.

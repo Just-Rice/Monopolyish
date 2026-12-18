@@ -730,6 +730,10 @@ class UI {
         const newOfferJailCards = document.getElementById('offer-jail-card')?.checked ? 1 : 0;
         const newReceiveJailCards = document.getElementById('receive-jail-card')?.checked ? 1 : 0;
 
+        // The inputs say min="0", but typed numbers are not held to that.
+        if (newOfferMoney < 0 || newReceiveMoney < 0) {
+          this.showToast('Cash amounts cannot be negative.', 'error'); return;
+        }
         if (newOfferMoney > currentPlayer.money) {
           this.showToast("You don't have enough money!", 'error'); return;
         }

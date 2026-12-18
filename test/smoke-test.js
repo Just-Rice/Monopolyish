@@ -177,7 +177,7 @@ try {
     ['BOARD_SPACES','COLOR_GROUPS','CHANCE_CARDS','COMMUNITY_CHEST_CARDS',
      'ALL_TOKENS','TOKENS','PLAYER_COLORS','shuffleDeck','createDecks',
      'calculateRent','ownsFullGroup','getGroupSpaces','AIPlayer','UI','Game',
-     'startLocalGame','MP']
+     'startLocalGame','MP','drawCard','returnJailCard']
       .map(function (n) {
         return n + ': typeof ' + n + ' !== "undefined" ? ' + n + ' : undefined';
       }).join(',') +
@@ -365,6 +365,50 @@ if (typeof G.Game === 'function') {
     check('"' + card.text.slice(0, 24) + '…" bills through the debt system',
           asked.length === 1 && asked[0][0] === 1 && asked[0][1] === 0 && asked[0][2] > 0,
           JSON.stringify(asked));
+  });
+
+  /* Chairman of the Board went through payMoney, which also put the whole sum
+     in the Free Parking pot, so $50 per player came from nowhere. */
+  var chairman = (G.CHANCE_CARDS || []).filter(function (c) { return /Chairman/.test(c.text); })[0];
+  check('the Chairman card is still there', !!chairman);
+  if (chairman) {
+    var g5 = new G.Game(['A', 'B', 'C'], ['car', 'hat', 'dog']);
+    var paid = [];
+    g5.payRent = function (from, to, amount) { paid.push([from, to, amount]); };
+    g5.payMoney = function () { paid.push('payMoney'); };
+    g5.currentPlayer = 1;
+    chairman.action(g5);
+    check('Chairman pays each other player through the debt system',
+          JSON.stringify(paid) === JSON.stringify([[1, 0, 50], [1, 2, 50]]), JSON.stringify(paid));
+  }
+
+  /* The decks cycle by index, so a Get Out of Jail Free card used to come
+     round again while someone still held it. */
+  if (G.drawCard && G.returnJailCard) {
+    ['chance', 'community'].forEach(function (type) {
+      var decks = G.createDecks();
+      var jailId = type === 'chance' ? 'ch8' : 'cc5';
+      var seen = 0;
+      for (var i = 0; i < 64; i++) if (G.drawCard(decks, type).id === jailId) seen++;
+      check(type + ': a held jail card is not drawn again', seen === 1, String(seen));
+      G.returnJailCard(decks, type);
+      seen = 0;
+      for (var j = 0; j < 16; j++) if (G.drawCard(decks, type).id === jailId) seen++;
+      check(type + ': once returned it can be drawn again', seen === 1, String(seen));
+    });
+  }
+
+  /* A card that moves you has to hand back the move, so the turn waits for the
+     landing instead of settling (and enabling End Turn) before the token moves. */
+  var movers = (G.CHANCE_CARDS || []).concat(G.COMMUNITY_CHEST_CARDS || []).filter(function (c) {
+    return /^(Advance|Go Back|Take a)/.test(c.text);
+  });
+  check('the moving cards are still there', movers.length === 10, String(movers.length));
+  movers.forEach(function (card) {
+    var g6 = new G.Game(['A', 'B'], ['car', 'hat']);
+    g6.movePlayerTo = function () { return Promise.resolve(); };
+    var r = card.action(g6);
+    check('"' + card.text.slice(0, 24) + '…" returns its move', !!(r && typeof r.then === 'function'));
   });
 }
 
