@@ -10,18 +10,18 @@ const CHANCE_CARDS = [
     id: 'ch1',
     text: 'Advance to GO. Collect $200.',
     action: (game) => {
-      game.movePlayerTo(game.currentPlayer, 0, true);
+      return game.movePlayerTo(game.currentPlayer, 0, true);
     }
   },
   {
     id: 'ch2',
     text: 'Advance to Illinois Ave. If you pass GO, collect $200.',
-    action: (game) => { game.movePlayerTo(game.currentPlayer, 24, true); }
+    action: (game) => { return game.movePlayerTo(game.currentPlayer, 24, true); }
   },
   {
     id: 'ch3',
     text: 'Advance to St. Charles Place. If you pass GO, collect $200.',
-    action: (game) => { game.movePlayerTo(game.currentPlayer, 11, true); }
+    action: (game) => { return game.movePlayerTo(game.currentPlayer, 11, true); }
   },
   {
     id: 'ch4',
@@ -32,7 +32,7 @@ const CHANCE_CARDS = [
       let nearest = railroads.reduce((prev, cur) =>
         ((cur - pos + 40) % 40) < ((prev - pos + 40) % 40) ? cur : prev
       );
-      game.movePlayerTo(game.currentPlayer, nearest, true, { doubleRent: true });
+      return game.movePlayerTo(game.currentPlayer, nearest, true, { doubleRent: true });
     }
   },
   {
@@ -44,7 +44,7 @@ const CHANCE_CARDS = [
       let nearest = railroads.reduce((prev, cur) =>
         ((cur - pos + 40) % 40) < ((prev - pos + 40) % 40) ? cur : prev
       );
-      game.movePlayerTo(game.currentPlayer, nearest, true, { doubleRent: true });
+      return game.movePlayerTo(game.currentPlayer, nearest, true, { doubleRent: true });
     }
   },
   {
@@ -56,7 +56,7 @@ const CHANCE_CARDS = [
       let nearest = utils.reduce((prev, cur) =>
         ((cur - pos + 40) % 40) < ((prev - pos + 40) % 40) ? cur : prev
       );
-      game.movePlayerTo(game.currentPlayer, nearest, true, { utilityTenX: true });
+      return game.movePlayerTo(game.currentPlayer, nearest, true, { utilityTenX: true });
     }
   },
   {
@@ -77,7 +77,7 @@ const CHANCE_CARDS = [
     text: 'Go Back 3 Spaces.',
     action: (game) => {
       const pos = game.getPlayerPosition(game.currentPlayer);
-      game.movePlayerTo(game.currentPlayer, (pos - 3 + 40) % 40, false);
+      return game.movePlayerTo(game.currentPlayer, (pos - 3 + 40) % 40, false);
     }
   },
   {
@@ -107,21 +107,27 @@ const CHANCE_CARDS = [
   {
     id: 'ch13',
     text: 'Take a trip to Reading Railroad. If you pass GO, collect $200.',
-    action: (game) => { game.movePlayerTo(game.currentPlayer, 5, true); }
+    action: (game) => { return game.movePlayerTo(game.currentPlayer, 5, true); }
   },
   {
     id: 'ch14',
     text: 'Take a walk on the Boardwalk. Advance to Boardwalk.',
-    action: (game) => { game.movePlayerTo(game.currentPlayer, 39, true); }
+    action: (game) => { return game.movePlayerTo(game.currentPlayer, 39, true); }
   },
   {
     id: 'ch15',
     text: 'You have been elected Chairman of the Board. Pay each player $50.',
     action: (game) => {
-      const activePlayers = game.players.filter((p, i) => !p.bankrupt && i !== game.currentPlayer);
-      const totalPaid = activePlayers.length * 50;
-      game.payMoney(game.currentPlayer, totalPaid, 'Chairman of the Board');
-      activePlayers.forEach(p => { p.money += 50; });
+      // Paid to each player through payRent, like Grand Opera Night in reverse.
+      // It used to go through payMoney, which also dropped the whole sum into
+      // the Free Parking pot, so the bank minted an extra $50 per player; and
+      // the other players were paid even when the chairman could not cover it.
+      const payer = game.currentPlayer;
+      const others = game.players.filter((p, i) => !p.bankrupt && i !== payer);
+      for (const p of others) {
+        if (game.players[payer].bankrupt) break;
+        game.payRent(payer, p.id, 50);
+      }
       game.ui.updateAll();
     }
   },
@@ -136,7 +142,7 @@ const COMMUNITY_CHEST_CARDS = [
   {
     id: 'cc1',
     text: 'Advance to GO. Collect $200.',
-    action: (game) => { game.movePlayerTo(game.currentPlayer, 0, true); }
+    action: (game) => { return game.movePlayerTo(game.currentPlayer, 0, true); }
   },
   {
     id: 'cc2',
@@ -263,23 +269,33 @@ function createDecks() {
   };
 }
 
+/* A Get Out of Jail Free card stays with whoever drew it until it is used,
+   sold or handed back in a bankruptcy. The decks cycle by index rather than
+   removing cards, so without this the same card came round again while a
+   player still held it and two or three copies could be in play at once.
+   decks.jailCardOut marks which deck's card is out. */
+const JAIL_CARD_IDS = { chance: 'ch8', community: 'cc5' };
+
 function drawCard(decks, type) {
-  if (type === 'chance') {
-    // Skip jail cards that have been removed from the deck
-    let card = decks.chance[decks.chanceIndex];
-    decks.chanceIndex = (decks.chanceIndex + 1) % decks.chance.length;
-    return card;
-  } else {
-    let card = decks.community[decks.communityIndex];
-    decks.communityIndex = (decks.communityIndex + 1) % decks.community.length;
-    return card;
+  const key = type === 'chance' ? 'chance' : 'community';
+  const indexKey = key + 'Index';
+  const out = decks.jailCardOut || (decks.jailCardOut = {});
+  let card = decks[key][decks[indexKey]];
+  decks[indexKey] = (decks[indexKey] + 1) % decks[key].length;
+  if (card.id === JAIL_CARD_IDS[key]) {
+    if (out[key]) {
+      card = decks[key][decks[indexKey]];
+      decks[indexKey] = (decks[indexKey] + 1) % decks[key].length;
+    } else {
+      out[key] = true;
+    }
   }
+  return card;
 }
 
 // Return a Get Out of Jail Free card to the bottom of its source deck
 function returnJailCard(decks, deckType) {
-  const jailCardId = deckType === 'chance' ? 'ch8' : 'cc5';
-  // The card is already in the deck array (it cycles), so nothing to add.
-  // The cycling index system means it will naturally come up again.
-  // This function exists for API completeness and future deck removal support.
+  // The card never left the deck array (it cycles by index), so returning it
+  // only means it can be drawn again.
+  if (decks.jailCardOut) decks.jailCardOut[deckType === 'chance' ? 'chance' : 'community'] = false;
 }
